@@ -127,6 +127,7 @@ footer b{color:var(--y)}
     <button class="btn big teal mic" id="mic" style="margin-top:14px"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12h-2z"/></svg><span id="miclabel">اتهجّى بصوتك</span></button>
     <div class="micbar off" id="micbar"><i></i><span id="micbartxt"></span></div>
     <div class="say live" id="micst"></div>
+    <div id="ttsErr" class="hide" style="background:#ffd23f33;border:1px solid #ffd23f;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;margin:6px 0">🔇 الصوت ما اشتغلش. اضغط على السماعة الكبيرة 🔊 عشان تسمع الكلمة. لو لسه مفيش صوت: ارفع صوت الميديا في الموبايل وتأكد إن مفيش وضع صامت، أو جرّب تفتح الصفحة في Chrome.</div>
     <div id="gameWarn" class="hide" style="background:#ff4f6a33;border:1px solid #ff8a9a;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;margin:6px 0"></div>
     <div id="rawline" style="direction:ltr;text-align:center;font-size:13px;opacity:.85;min-height:18px;margin:2px 0 6px;color:#ffe9a8"></div>
     <input id="ans" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="أو اكتب التهجئة هنا">
@@ -169,22 +170,37 @@ var norm=function(s){return s.trim().toLowerCase();};
 function pickVoice(){var vs=speechSynthesis.getVoices();voice=vs.find(function(v){return /^en[-_]US/i.test(v.lang);})||vs.find(function(v){return /^en/i.test(v.lang);})||null;}
 if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice;}
 var speakToken=0;
-function say(text,rate,cb){
-  rate=rate||0.85;closeWindow();
-  var my=++speakToken,done=false;
+function pauseMic(){ /* free the audio focus before speaking: Android mutes TTS while the mic is open */
+  sessWanted=false;audioOn=false;clearTimeout(audioTimer);
+  if(sess){try{var r=sess;sess=null;r.onend=null;r.onerror=null;r.abort();}catch(e){}}
+}
+var ttsOk=null;
+function ttsWarn(show){var e=$('ttsErr');if(e)e.classList.toggle('hide',!show);}
+function say(text,rate,cb,quiet){
+  rate=rate||0.85;closeWindow();pauseMic();
+  var my=++speakToken,done=false,started=false;
   function fin(){if(done||my!==speakToken)return;done=true;$('hear').classList.remove('talk');if(cb)cb();}
-  if(!('speechSynthesis' in window)){fin();return;}
-  speechSynthesis.cancel();
-  var u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=rate;if(voice)u.voice=voice;
-  $('hear').classList.add('talk');
-  u.onend=fin;u.onerror=fin;
-  speechSynthesis.speak(u);
+  if(!('speechSynthesis' in window)){if(!quiet)ttsWarn(true);fin();return;}
+  try{speechSynthesis.cancel();}catch(e){}
+  if(!voice)pickVoice();
+  function go(){
+    if(my!==speakToken)return;
+    var u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=rate;if(voice)u.voice=voice;
+    $('hear').classList.add('talk');
+    u.onstart=function(){started=true;ttsOk=true;ttsWarn(false);};
+    u.onend=fin;u.onerror=function(){if(!started&&!quiet)ttsWarn(true);fin();};
+    try{speechSynthesis.resume();}catch(e){}
+    speechSynthesis.speak(u);
+    /* if nothing started after 2.5s the phone is not speaking: show the tap-to-hear notice */
+    setTimeout(function(){if(my===speakToken&&!started&&!quiet){ttsOk=false;ttsWarn(true);}},2500);
+  }
+  setTimeout(go,120);
   /* some phones never fire onend: fall back to an estimate */
-  setTimeout(fin,1400+text.length*260/rate);
+  setTimeout(fin,1800+text.length*260/rate);
 }
 function sayLetters(w){
   if(!('speechSynthesis' in window))return;
-  closeWindow();speechSynthesis.cancel();
+  closeWindow();pauseMic();speechSynthesis.cancel();
   w.split('').forEach(function(ch){var u=new SpeechSynthesisUtterance(ch);u.lang='en-US';u.rate=.7;if(voice)u.voice=voice;speechSynthesis.speak(u);});
 }
 
@@ -224,7 +240,7 @@ function show(){
   $('score').textContent='⭐ '+score;
   $('barfill').style.width=(idx/queue.length*100)+'%';
   window.scrollTo({top:0,behavior:'smooth'});
-  setTimeout(function(){speakThenListen(0.85);},300);
+  if(idx===0)speakThenListen(0.85);else setTimeout(function(){speakThenListen(0.85);},300);
 }
 function confetti(){
   var c=$('conf'),cols=['#ffd23f','#ff4f9a','#19e3c3','#37d67a','#fff'];
@@ -341,7 +357,7 @@ function startSession(){
     $('micst').textContent=shown?shown.toUpperCase().split('').join(' '):'';
     clearTimeout(silenceTimer);silenceTimer=setTimeout(finalizeWindow,e.results[e.results.length-1].isFinal?900:1700);
   };
-  try{r.start();}catch(err){sess=null;}
+  try{r.start();}catch(err){sess=null;if(window.lg)lg("ERR "+err);}
 }
 var lastParts=[];
 function openWindow(){
@@ -387,7 +403,7 @@ function listen(){ /* manual mic button: always a real tap, so it can (re)start 
 
 /* ---------- events ---------- */
 $('stage').onchange=buildGrades;$('grade').onchange=updCount;
-$('start').onclick=function(){var p=supportProblem();if(!p&&$('autoMic').checked){noMicPerm=false;restartCount=0;sessWanted=true;startSession();}start();};
+$('start').onclick=function(){var p=supportProblem();noMicPerm=false;restartCount=0;ttsWarn(false);start();};
 $('hear').onclick=function(){speakThenListen(0.85);};
 $('slow').onclick=function(){speakThenListen(0.45);};
 $('check').onclick=function(){fromVoice=false;check();};
