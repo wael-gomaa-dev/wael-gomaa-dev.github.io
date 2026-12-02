@@ -128,6 +128,7 @@ footer b{color:var(--y)}
     <div class="micbar off" id="micbar"><i></i><span id="micbartxt"></span></div>
     <div class="say live" id="micst"></div>
     <div id="ttsErr" class="hide" style="background:#ffd23f33;border:1px solid #ffd23f;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;margin:6px 0">🔇 الصوت ما اشتغلش. اضغط على السماعة الكبيرة 🔊 عشان تسمع الكلمة. لو لسه مفيش صوت: ارفع صوت الميديا في الموبايل وتأكد إن مفيش وضع صامت، أو جرّب تفتح الصفحة في Chrome.</div>
+    <div id="dbg" style="direction:ltr;text-align:left;font:11px monospace;opacity:.8;margin:4px 0;word-break:break-all"></div>
     <div id="gameWarn" class="hide" style="background:#ff4f6a33;border:1px solid #ff8a9a;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;margin:6px 0"></div>
     <div id="rawline" style="direction:ltr;text-align:center;font-size:13px;opacity:.85;min-height:18px;margin:2px 0 6px;color:#ffe9a8"></div>
     <input id="ans" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="أو اكتب التهجئة هنا">
@@ -174,29 +175,32 @@ function pauseMic(){ /* free the audio focus before speaking: Android mutes TTS 
   sessWanted=false;audioOn=false;clearTimeout(audioTimer);
   if(sess){try{var r=sess;sess=null;r.onend=null;r.onerror=null;r.abort();}catch(e){}}
 }
-var ttsOk=null;
+var ttsOk=null,dbg={ev:'-',err:'-'};
 function ttsWarn(show){var e=$('ttsErr');if(e)e.classList.toggle('hide',!show);}
+function dbgShow(){
+  var el=$('dbg');if(!el)return;
+  var n=0,sp='n/a';try{n=speechSynthesis.getVoices().length;sp=(speechSynthesis.speaking?'yes':'no');}catch(e){}
+  el.textContent='voices: '+n+' | speaking: '+sp+' | event: '+dbg.ev+' | error: '+dbg.err+' | mic: '+(audioOn?'on':'off')+' | '+location.protocol;
+}
+setInterval(dbgShow,700);
 function say(text,rate,cb,quiet){
+  /* speaking never waits on the mic: speak() is called synchronously inside the tap */
   rate=rate||0.85;closeWindow();pauseMic();
   var my=++speakToken,done=false,started=false;
-  function fin(){if(done||my!==speakToken)return;done=true;$('hear').classList.remove('talk');if(cb)cb();}
-  if(!('speechSynthesis' in window)){if(!quiet)ttsWarn(true);fin();return;}
-  try{speechSynthesis.cancel();}catch(e){}
+  function fin(){if(done||my!==speakToken)return;done=true;$('hear').classList.remove('talk');dbg.ev='finished';dbgShow();if(cb)cb();}
+  if(!('speechSynthesis' in window)){dbg.err='no speechSynthesis';if(!quiet)ttsWarn(true);dbgShow();fin();return;}
+  try{if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();}catch(e){}
   if(!voice)pickVoice();
-  function go(){
-    if(my!==speakToken)return;
-    var u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=rate;if(voice)u.voice=voice;
-    $('hear').classList.add('talk');
-    u.onstart=function(){started=true;ttsOk=true;ttsWarn(false);};
-    u.onend=fin;u.onerror=function(){if(!started&&!quiet)ttsWarn(true);fin();};
-    try{speechSynthesis.resume();}catch(e){}
-    speechSynthesis.speak(u);
-    /* if nothing started after 2.5s the phone is not speaking: show the tap-to-hear notice */
-    setTimeout(function(){if(my===speakToken&&!started&&!quiet){ttsOk=false;ttsWarn(true);}},2500);
-  }
-  setTimeout(go,120);
-  /* some phones never fire onend: fall back to an estimate */
-  setTimeout(fin,1800+text.length*260/rate);
+  var u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=rate;if(voice)u.voice=voice;u.volume=1;
+  $('hear').classList.add('talk');
+  u.onstart=function(){started=true;dbg.ev='started';ttsOk=true;ttsWarn(false);dbgShow();};
+  u.onend=fin;
+  u.onerror=function(e){dbg.err=(e&&e.error)||'error';if(!started&&!quiet&&dbg.err!=='interrupted'&&dbg.err!=='canceled')ttsWarn(true);dbgShow();fin();};
+  try{speechSynthesis.speak(u);dbg.ev='speak() called';}catch(e){dbg.err='speak threw '+e;ttsWarn(true);}
+  try{if(speechSynthesis.paused)speechSynthesis.resume();}catch(e){}
+  dbgShow();
+  /* onend is missing on some phones: late fallback only. The notice appears only on a real error. */
+  setTimeout(fin,3500+text.length*300/rate);
 }
 function sayLetters(w){
   if(!('speechSynthesis' in window))return;
