@@ -126,12 +126,12 @@ footer b{color:var(--y)}
     </div>
     <button class="btn big teal mic" id="mic" style="margin-top:14px"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12h-2z"/></svg><span id="miclabel">اتهجّى بصوتك</span></button>
     <div class="micbar off" id="micbar"><i></i><span id="micbartxt"></span></div>
-    <div class="say live" id="micst"></div>
+    <div class="say live" id="micst" style="display:none"></div>
     <div id="miclog" dir="ltr" style="display:none;margin-top:8px;font:12px/1.5 monospace;color:#cfd8e3;background:#0006;border-radius:10px;padding:8px 10px;white-space:pre-wrap;word-break:break-word;text-align:left"></div>
     <div id="ttsErr" class="hide" style="background:#ffd23f33;border:1px solid #ffd23f;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;margin:6px 0">🔇 الصوت ما اشتغلش. اضغط على السماعة الكبيرة 🔊 عشان تسمع الكلمة. لو لسه مفيش صوت: ارفع صوت الميديا في الموبايل وتأكد إن مفيش وضع صامت، أو جرّب تفتح الصفحة في Chrome.</div>
     <div id="dbg" style="display:none;direction:ltr;text-align:left;font:11px monospace;opacity:.8;margin:4px 0;word-break:break-all"></div>
     <div id="gameWarn" class="hide" style="background:#ff4f6a33;border:1px solid #ff8a9a;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;margin:6px 0"></div>
-    <div id="rawline" style="direction:ltr;text-align:center;font-size:13px;opacity:.85;min-height:18px;margin:2px 0 6px;color:#ffe9a8"></div>
+    <div id="rawline" style="display:none;direction:ltr;text-align:center;font-size:13px;opacity:.85;min-height:18px;margin:2px 0 6px;color:#ffe9a8"></div>
     <input id="ans" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="أو اكتب التهجئة هنا">
     <div class="row" style="margin-top:12px">
       <button class="btn" id="check">تأكيد ✔</button>
