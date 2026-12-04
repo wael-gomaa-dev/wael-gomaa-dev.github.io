@@ -127,6 +127,7 @@ footer b{color:var(--y)}
     <button class="btn big teal mic" id="mic" style="margin-top:14px"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12h-2z"/></svg><span id="miclabel">اتهجّى بصوتك</span></button>
     <div class="micbar off" id="micbar"><i></i><span id="micbartxt"></span></div>
     <div class="say live" id="micst"></div>
+    <div id="miclog" dir="ltr" style="margin-top:8px;font:12px/1.5 monospace;color:#cfd8e3;background:#0006;border-radius:10px;padding:8px 10px;white-space:pre-wrap;word-break:break-word;text-align:left"></div>
     <div id="ttsErr" class="hide" style="background:#ffd23f33;border:1px solid #ffd23f;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;margin:6px 0">🔇 الصوت ما اشتغلش. اضغط على السماعة الكبيرة 🔊 عشان تسمع الكلمة. لو لسه مفيش صوت: ارفع صوت الميديا في الموبايل وتأكد إن مفيش وضع صامت، أو جرّب تفتح الصفحة في Chrome.</div>
     <div id="dbg" style="direction:ltr;text-align:left;font:11px monospace;opacity:.8;margin:4px 0;word-break:break-all"></div>
     <div id="gameWarn" class="hide" style="background:#ff4f6a33;border:1px solid #ff8a9a;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;margin:6px 0"></div>
@@ -180,7 +181,7 @@ function ttsWarn(show){var e=$('ttsErr');if(e)e.classList.toggle('hide',!show);}
 function dbgShow(){
   var el=$('dbg');if(!el)return;
   var n=0,sp='n/a';try{n=speechSynthesis.getVoices().length;sp=(speechSynthesis.speaking?'yes':'no');}catch(e){}
-  el.textContent='voices: '+n+' | speaking: '+sp+' | event: '+dbg.ev+' | error: '+dbg.err+' | mic: '+(audioOn?'on':'off')+' | '+location.protocol;
+  el.textContent='voices: '+n+' | speaking: '+sp+' | event: '+dbg.ev+' | error: '+dbg.err+' | mic: '+(audioOn?'on':'off')+' | perm: '+gumState+' | SR: '+(SR?'yes':'no')+' | '+location.protocol;
 }
 setInterval(dbgShow,700);
 function say(text,rate,cb,quiet){
@@ -293,6 +294,7 @@ function finish(){
 /* ---------- voice spelling ----------
    One recognition session is opened on the Start tap (a real user gesture) and kept alive.
    Results are only used inside a "window" that opens after the word has been spoken. */
+window.addEventListener('error',function(e){try{mlog('JS error: '+e.message);}catch(x){}});
 var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 var ua=navigator.userAgent||'';
 var inApp=/FBAN|FBAV|Instagram|WhatsApp|Line\/|Telegram|; wv\)|GSA\/|MicroMessenger|Snapchat/i.test(ua);
@@ -329,21 +331,43 @@ function supportProblem(){
 }
 var audioOn=false,audioTimer=null,gotSound=false;
 var sess=null,sessWanted=false,windowOpenFlag=false,ignoreFrom=0,curLen=0,silenceTimer=null,restartCount=0,noMicPerm=false,lastGood=0;
+var micLines=[];
+function mlog(t){
+  var d=new Date(),ts=('0'+d.getMinutes()).slice(-2)+':'+('0'+d.getSeconds()).slice(-2);
+  micLines.push(ts+' '+t);if(micLines.length>8)micLines.shift();
+  var el=$('miclog');if(el)el.textContent='mic log:\n'+micLines.join('\n');
+}
+var gumState='not asked';
+function ensureMic(){ /* ask for mic permission directly so the browser shows its prompt, then free the mic before recognition starts */
+  return new Promise(function(res){
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){gumState='unsupported';mlog('getUserMedia: not available ('+location.protocol+')');return res(true);}
+    mlog('asking for mic permission...');
+    navigator.mediaDevices.getUserMedia({audio:true}).then(function(st){
+      try{st.getTracks().forEach(function(t){t.stop();});}catch(e){}
+      gumState='granted';mlog('getUserMedia: granted');setTimeout(function(){res(true);},250);
+    }).catch(function(err){
+      gumState='denied';mlog('getUserMedia ERROR: '+(err&&err.name)+' '+((err&&err.message)||''));
+      res(false);
+    });
+  });
+}
 function startSession(){
   if(!SR||sess||noMicPerm)return;
   var r=new SR();sess=r;
   r.lang='en-US';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
-  r.onstart=function(){curLen=0;ignoreFrom=0;lastGood=Date.now();audioOn=false;if(windowOpenFlag)micState('wait','🟡 بحاول أشغّل المايك... لو ما بقاش أخضر خلال ثواني يبقى المتصفح مش سامح');};
-  r.onaudiostart=function(){audioOn=true;clearTimeout(audioTimer);if(windowOpenFlag)micState('on','🟢 المايك شغال فعلا، اتهجّى دلوقتي');};
-  r.onspeechstart=function(){gotSound=true;if(windowOpenFlag)micState('on','🟢 سمعت صوتك...');};
+  r.onstart=function(){mlog('onstart');curLen=0;ignoreFrom=0;lastGood=Date.now();audioOn=false;if(windowOpenFlag)micState('wait','🟡 بحاول أشغّل المايك... لو ما بقاش أخضر خلال ثواني يبقى المتصفح مش سامح');};
+  r.onaudiostart=function(){mlog('onaudiostart (mic is open)');audioOn=true;clearTimeout(audioTimer);if(windowOpenFlag)micState('on','🟢 المايك شغال فعلا، اتهجّى دلوقتي');};
+  r.onsoundstart=function(){mlog('onsoundstart');};
+  r.onnomatch=function(){mlog('onnomatch');};
+  r.onspeechstart=function(){mlog('onspeechstart');gotSound=true;if(windowOpenFlag)micState('on','🟢 سمعت صوتك...');};
   r.onerror=function(e){
-    var er=e.error;
+    var er=e.error;mlog('onerror: '+er+(e.message?' - '+e.message:''));
     if(er==='not-allowed'||er==='service-not-allowed'){noMicPerm=true;sessWanted=false;micState('off',(softWarn()?'🔴 كروم منع المايك لأن الملف مفتوح من الجهاز. اضغط زر المايك أو افتحه من رابط https أو اكتب الإجابة.':'🔴 المايك مش مسموح. فعّله من إعدادات الموقع في كروم أو اكتب الإجابة.'));}
     else if(er==='audio-capture'){sessWanted=false;micState('off','🔴 مفيش مايك شغال على الجهاز. اكتب الإجابة.');}
     else if(er==='network'){micState('off','🔴 التعرف على الصوت محتاج إنترنت. اكتب الإجابة أو جرّب تاني.');}
   };
   r.onend=function(){
-    sess=null;
+    mlog('onend');sess=null;
     if(sessWanted&&!noMicPerm&&restartCount<40){
       restartCount++;
       setTimeout(function(){startSession();},350);
@@ -361,7 +385,7 @@ function startSession(){
     $('micst').textContent=shown?shown.toUpperCase().split('').join(' '):'';
     clearTimeout(silenceTimer);silenceTimer=setTimeout(finalizeWindow,e.results[e.results.length-1].isFinal?900:1700);
   };
-  try{r.start();}catch(err){sess=null;if(window.lg)lg("ERR "+err);}
+  try{r.start();mlog('start() called');}catch(err){sess=null;mlog('start() THREW: '+err);micState('off','🔴 المايك ما بدأش: '+err);}
 }
 var lastParts=[];
 function openWindow(){
@@ -401,13 +425,19 @@ function listen(){ /* manual mic button: always a real tap, so it can (re)start 
   noMicPerm=false;manualOpen=true;
   if('speechSynthesis' in window)speechSynthesis.cancel();
   speakToken++;$('hear').classList.remove('talk');
-  if(sess){try{sess.onend=null;sess.abort();}catch(e){}sess=null;}
-  restartCount=0;openWindow();manualOpen=false;
+  if(sess){try{sess.onend=null;sess.onerror=null;sess.abort();}catch(e){}sess=null;}
+  restartCount=0;
+  micState('wait','🟡 بطلب إذن المايك...');
+  ensureMic().then(function(ok){
+    if(!ok){micState('off','🔴 المتصفح رفض المايك ('+gumState+'). شوف السبب في السطر اللي تحت، أو اكتب الإجابة.');return;}
+    if(answered){manualOpen=false;return;}
+    openWindow();manualOpen=false;
+  });
 }
 
 /* ---------- events ---------- */
 $('stage').onchange=buildGrades;$('grade').onchange=updCount;
-$('start').onclick=function(){var p=supportProblem();noMicPerm=false;restartCount=0;ttsWarn(false);start();};
+$('start').onclick=function(){var p=supportProblem();noMicPerm=false;restartCount=0;ttsWarn(false);if(p)mlog('support problem: '+p);start();};
 $('hear').onclick=function(){speakThenListen(0.85);};
 $('slow').onclick=function(){speakThenListen(0.45);};
 $('check').onclick=function(){fromVoice=false;check();};
