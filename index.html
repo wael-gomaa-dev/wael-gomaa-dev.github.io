@@ -307,9 +307,25 @@ function toLetters(t){
   if(p.length===1)return p[0];
   return p.map(function(x){return x.length===1?x:(LW[x]||NUMW[x]||(x.length<=2?x[0]:x));}).join('');
 }
+function collapseParts(parts){
+  /* Android Chrome (continuous=true) often returns each interim guess as its own entry, each one cumulative
+     ("e", "e i", "e i g" ...). Keep only the latest of a growing chain so fragments are not joined twice. */
+  var out=[];
+  parts.forEach(function(alts){
+    var cur=toLetters(alts[0]||'');
+    if(out.length){
+      var prev=out[out.length-1],pl=toLetters(prev[0]||'');
+      if(pl&&cur&&cur.length>=pl.length&&cur.indexOf(pl)===0&&(!prev.fin||pl.length>=2)){out[out.length-1]=alts;return;}
+    }
+    out.push(alts);
+  });
+  return out;
+}
 function candsFor(parts){
   var raw=parts.map(function(x){return x[0];}).join(' ');
+  var lastA=parts.length?parts[parts.length-1]:[];
   var c=[toLetters(raw),raw.toLowerCase().replace(/[^a-z]/g,'')];
+  lastA.forEach(function(a){c.push(toLetters(a));c.push(a.toLowerCase().replace(/[^a-z]/g,''));});
   // every alternative of the last/only part, and cross-combination for single part
   parts.forEach(function(alts){alts.forEach(function(a){c.push(toLetters(a));c.push(a.toLowerCase().replace(/[^a-z]/g,''));});});
   // join the best alternative per part that is a single letter name
@@ -377,7 +393,8 @@ function startSession(){
     curLen=e.results.length;
     if(!windowOpenFlag||answered)return;
     var parts=[];
-    for(var i=ignoreFrom;i<e.results.length;i++){var alts=[];for(var j=0;j<e.results[i].length;j++)alts.push(e.results[i][j].transcript);parts.push(alts);}
+    for(var i=ignoreFrom;i<e.results.length;i++){var alts=[];for(var j=0;j<e.results[i].length;j++)alts.push(e.results[i][j].transcript);alts.fin=e.results[i].isFinal;parts.push(alts);}
+    parts=collapseParts(parts);
     if(!parts.length)return;
     lastParts=parts;
     var rawT=parts.map(function(x){return x[0];}).join(' ');var shown=toLetters(rawT);
